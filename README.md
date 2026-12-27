@@ -1,10 +1,23 @@
 # PixCake Tool GUI
 
-Windows 上的像素蛋糕项目迁移工具。使用 Python 3.12+、PySide6 Essentials（Qt Widgets）、SQLite、Pydantic 和 Loguru。
+面向 Windows 和 macOS 的像素蛋糕项目迁移工具。使用 Python 3.12+、PySide6 Essentials（Qt Widgets）、SQLite、Pydantic 和 Loguru。
 
 [更新日志](CHANGELOG.md) · [开发指南](CONTRIBUTING.md) · [协作规范](AGENTS.md) · [MIT 许可](LICENSE) · [GitHub 项目主页](https://github.com/LightningRS/pixcake-tool)
 
-## 启动
+## 独立运行版
+
+在仓库的 Releases 中选择与设备匹配的 ZIP，核对 SHA256SUMS.txt 后完整解压。无需安装 Python。
+
+| 系统 | 文件名后缀 | 启动方式 |
+| --- | --- | --- |
+| Windows Intel / AMD 64 位 | windows-x86_64.zip | 双击 PixCakeTool.exe |
+| Windows ARM64 | windows-arm64.zip | 双击 PixCakeTool.exe |
+| macOS 14+ Intel | macos-x86_64.zip | 打开 PixCakeTool.app |
+| macOS 14+ Apple Silicon | macos-arm64.zip | 打开 PixCakeTool.app |
+
+Windows 的 runtime 目录需要与 exe 放在一起。当前自动构建未使用开发者证书签名，也未做 Apple 公证，系统可能提示来源未知或限制启动。macOS 的实际像素蛋糕目录和数据库兼容性还需在目标设备上验证，首次使用请先核对设置并备份。
+
+## 源码启动
 
 安装 uv 和 Python 后，在仓库目录双击 `start.cmd`，或运行以下命令。首次运行需要能访问 Python 软件源。uv 会自动创建本仓库的虚拟环境并安装依赖。
 
@@ -15,7 +28,6 @@ uv run --no-dev python -m gui
 ## 使用
 
 默认导出目录为当前运行目录下的 `exports`。选择导入包时优先打开该目录，若尚未创建则打开当前运行目录。双击 start.cmd 时运行目录为脚本所在目录。
-
 
 1. 在「设置」核对数据目录、工作区和本机版本。数据目录通常为 `%APPDATA%\PixCake-qt_pro`，下一级为 `db`。工作区下一级为 `project`，可与数据目录相同。清空自定义路径即可恢复自动检测。手动指定优先于注册表中的 AppDataPath。注册表缺失且默认工作区不存在时，程序会检查数据目录中的 project 文件夹。
 2. 在「导出项目」选择本地用户，按项目名或 ID 筛选，点击封面可多选。搜索会取消隐藏项目的选中状态。悬停卡片可按原比例查看最多 5 张平铺预览。项目卡片优先使用 projectIcon 中能读取的图片，其次检查 albumnThumbnail。缺少数据库或工作区的卡片无法导出。每个项目写入一个独立的 `.pxproj`，重名时自动编号。
@@ -29,9 +41,13 @@ uv run --no-dev python -m gui
 
 在「设置」选择详细、常规、警告或错误，保存后生效。配置、日志和导入备份分别位于 `%LOCALAPPDATA%\PixCake Tool` 下的 `settings.ini`、`logs` 和 `backups`。日志每 8 MB 轮转，保留 14 天。备份请自行保管。
 
+macOS 优先尝试 `~/Library/Application Support/PixCake-qt_pro` 作为像素蛋糕数据目录。若自动定位失败，在设置中选取包含 db 和 project 的相应目录。工具自己的配置保存在 Qt 的 AppLocalDataLocation 下。
+
 ## 构建版
 
-在 Git 仓库中运行 `uv run --locked python build.py`，将当前 HEAD 打包到 dist。构建版在「关于」中显示该提交的日期及短哈希。使用安装了项目依赖的 Python 运行 .pyz，具体步骤见 [开发指南](CONTRIBUTING.md)。
+独立运行版在目标操作系统和架构上运行 `uv run --no-sync python -m tools.package` 生成。构建前需安装构建依赖，详见 [开发指南](CONTRIBUTING.md)。
+
+若只需要 Python 程序包，在 Git 仓库中运行 `uv run --locked python build.py`，将当前 HEAD 打包到 dist。构建版在「关于」中显示该提交的日期及短哈希。使用安装了项目依赖的 Python 运行 .pyz，具体步骤见 [开发指南](CONTRIBUTING.md)。
 
 ## 扩展与测试
 

@@ -33,8 +33,33 @@ uv run --locked pytest -q -rs
 
 版本从 0.1.0 开始。默认按补丁号逐次递增，例如 0.1.0 → 0.1.1 → 0.1.2。每次发布递增一次，发布计划指定升级次版本或主版本时再调整相应位。
 
-1. 对照最新 v 标签，更新 pyproject.toml 的 version 与 pixcake_tool/__init__.py 的 __version__，执行 `uv lock`。将 CHANGELOG.md 的未发布条目归入新版本并填写日期。
-2. 完成测试、静态检查及代码审阅，提交发布改动，确认 `git status -sb` 工作区干净。
-3. 执行 `uv run --locked python build.py`。构建脚本从 Git HEAD 读取已提交文件，输出 dist 下的 .pyz，内含 MIT 全文、提交日期和 12 位提交号。构建物需在装有项目依赖的 Python 环境运行。
-4. 使用 `uv run --locked python dist/pixcake-tool-gui-0.1.1.pyz` 验证构建，将示例版本换成本次版本。打开设置，核对工具版本、GitHub 链接、许可全文、更新日期和提交号。源码调试运行时隐藏构建信息。
-5. 验证通过后为同一提交添加对应的本地标签，如 `git tag v0.1.1`。发布和推送由维护者安排。
+### 本地构建
+
+在目标平台用原生 64 位 CPython 3.13 构建。建议使用干净的虚拟环境。构建脚本从 HEAD 取应用代码，先提交改动，并确保工具脚本与 HEAD 一致。
+
+```powershell
+uv sync --locked --no-dev --python 3.13
+uv pip install -r tools/build-requirements.txt
+uv run --no-sync python -m tools.package
+```
+
+构建工具单独安装，用 --no-sync 保留它们。完成后用 `uv sync --locked` 恢复开发环境。若只需要复用本机依赖的 .pyz，直接运行 `uv run --locked python build.py`。
+
+- Windows 从 CPython 目录收集标准库及扩展，使用 distlib 的原生窗口启动器和隔离的 ._pth。保留 PySide6 Essentials 的 Core、Gui、Widgets、Windows 平台、离屏和图片插件。新增导入或插件时同步检查 tools/windows.py 的白名单。保留 runtime、LICENSE 和 licenses。
+- macOS 使用 PyInstaller 的 onedir 和 windowed 模式分别生成 Intel、Apple Silicon 应用，通过 ditto 保存符号链接和执行权限。当前配置未接入开发者证书签名或公证。
+- 打包脚本在 dist 输出 ZIP 前，会检查架构、压缩体积和解压启动。每包目前限 85 MiB，超过时先核对打入的模块及插件，评估后记录调整理由。请保留第三方许可、版本与对应源码获取信息。可替换的 Qt 动态库独立保留。
+- 自检使用独立临时目录和离屏 Qt，验证窗口初始化、SQLite、JPEG、许可文本、提交号和日期。发布前仍需在目标系统检查真实窗口和文件对话框，确认像素蛋糕目录识别正确。只使用隔离的仿真项目做导入测试。
+
+### 发布说明与署名
+
+每个发布版本使用 CHANGELOG.md 中独立的 `## 0.1.2（2026-12-27）` 格式标题，正文按用户可见的变化分条描述。外部贡献须在对应变更中列出实际存在的 Issue、PR，分别 @问题报告者、PR 原作者及重要共同作者。格式示意为 `修复导入路径识别（Issue #123 @reporter，PR #456 @author）`。没有对应记录时只写已有信息，不能编造编号或以合并者替代作者。
+
+tools/release.py 从上一可达版本标签收集提交，通过 GitHub GraphQL 查询关联的已合并 PR、关闭的 Issue 和已关联账号的提交作者，补查提交信息、PR 描述及更新日志里的本仓库编号。自动归属会去重。未关联 GitHub 账号的作者、跨仓库引用和未被记录的外部贡献需人工核对，在更新日志中明确写入链接及 @账号。接口失败、记录超出单页限制或关联编号无效时，先补全数据或修复查询，再重试。没有外部贡献时不添加虚构的致谢。
+
+### 发布步骤
+
+1. 对照上一版本递增 pyproject.toml 的 version 与 pixcake_tool/__init__.py 的 __version__，执行 `uv lock`。将“未发布”条目移入本版，核对日期和署名。运行 `uv run --locked python -m tools.release v0.1.2` 检查版本和更新内容，替换为实际版本。
+2. 完成检查、测试和审阅后提交。拉取请求运行静态检查和测试，推送 main 或手动运行 [构建工作流](.github/workflows/release.yml) 还会生成四个临时构建，保留 14 天。手动运行不会创建 Release。维护者可先验证四个平台产物。
+3. 确认工作区干净，在同一提交创建本地版本标签，例如 `git tag v0.1.2`。配置好 GitHub 远端并获得发布授权后，推送对应提交和该标签。只推本次发布标签，避免触发历史版本的工作流。
+4. 推送 v 开头的标签会触发正式发布。检查任务校验版本、更新日志和锁文件，四个独立构建都成功后，发布任务再检查标签指向、产物数量和 ZIP 完整性，生成 SHA256SUMS.txt，通过 GitHub CLI 创建 Release。只有发布任务需要 contents 写入及 issues、pull-requests 读取权限。仓库应限制发布标签的创建和修改权限。
+5. 核对 Release 正文、署名和四个下载包的校验值。若上传中断，先查看是否已存在草稿或正式版本，避免重复发布。已公开的版本不移动标签，修正内容后递增版本号。
