@@ -1,11 +1,11 @@
 from pathlib import Path
 
-from PySide6.QtCore import QLockFile
-from PySide6.QtWidgets import QFileDialog, QInputDialog, QLineEdit, QListWidget
+from PySide6.QtCore import QLockFile, Qt
+from PySide6.QtWidgets import QFileDialog, QInputDialog, QLineEdit, QListWidget, QMessageBox
 
 from pixcake_tool.core import importer
 from pixcake_tool.core.models import ImportPlan
-from pixcake_tool.core.remap import PathMapper
+from pixcake_tool.core.remap import PathMapper, native_path
 from pixcake_tool.util.log import log
 
 from . import transfer
@@ -34,13 +34,17 @@ class ImportPage(Page):
             row(label("目标用户", "section"), self.accounts, label("项目名称", "section"), self.name)
         )
         self.refs = label("外部原图", "section")
+        self.refs.setWordWrap(False)
+        self.refs.setTextFormat(Qt.TextFormat.RichText)
         self.add = button("重新定位…", self.remap)
         self.reset = button("重置映射", self.clear_maps)
         self.body.addLayout(row(self.refs, None, self.add, self.reset))
         self.paths = QListWidget()
         self.body.addWidget(self.paths, 1)
         self.start = button("检查并导入", self.prepare, True)
-        self.body.addLayout(row(label("确认导入前不会写入目标项目。"), None, self.start))
+        self.hint = label("确认导入前不会写入目标项目。")
+        self.hint.setWordWrap(False)
+        self.body.addLayout(row(self.hint, None, self.start))
         self.preview = None
 
     @property
@@ -117,7 +121,10 @@ class ImportPage(Page):
     def show_refs(self, data):
         self.missing, self.ancestors = data
         self.paths.clear()
-        self.refs.setText(f"外部原图及目录    ·    缺失 {len(self.missing)} 项")
+        status = f"缺失 {len(self.missing)} 项"
+        if self.missing:
+            status = f'<b style="color: #c62828">{status}</b>'
+        self.refs.setText(f"外部原图及目录 &nbsp; · &nbsp; {status}")
         for source, target in self.mappings.items():
             self.paths.addItem(f"已映射    {source}   →   {target}")
         self.paths.addItems(self.missing[:100])
@@ -142,11 +149,10 @@ class ImportPage(Page):
     def clear_maps(self):
         self.update_maps({})
 
-    def remap(self):
+    def remap(self) -> None:
         roots = [directory for directory, _ in self.ancestors]
-        roots.extend(str(Path(p).parent) for p in self.missing[:100])
         old, ok = QInputDialog.getItem(
-            self, "重新定位原图", "选择或输入原文件夹路径", list(dict.fromkeys(roots)), 0, True
+            self, "重新定位原图", "选择或输入原文件夹路径", roots, 0, True
         )
         old = old.strip()
         if not ok or not old:
@@ -154,12 +160,27 @@ class ImportPage(Page):
         new = QFileDialog.getExistingDirectory(self, "选择本机对应文件夹")
         if not new:
             return
-        if not any(PathMapper.map_root(p, old, new) != p for p in self.missing):
+        old, new = native_path(old), native_path(new)
+        if Path(old) == Path(new) or not any(PathMapper.map_root(p, old, new) != p for p in self.missing):
             message(self, "映射无效", "原文件夹与缺失路径不匹配，或新旧文件夹相同。")
             return
         self.update_maps({**self.mappings, old: new})
 
-    def prepare(self):
+    def prepare(self) -> None:
+        if self.missing:
+            warning = QMessageBox(self)
+            warning.setIcon(QMessageBox.Icon.Warning)
+            warning.setWindowTitle("仍有原图或目录缺失")
+            warning.setText(
+                f"仍有 {len(self.missing)} 项外部原图或目录未找到。\n"
+                "继续导入后，部分照片可能无法打开。建议先重新定位缺失路径。"
+            )
+            proceed = warning.addButton("继续检查", QMessageBox.ButtonRole.AcceptRole)
+            cancel = warning.addButton("返回映射", QMessageBox.ButtonRole.RejectRole)
+            warning.setDefaultButton(cancel)
+            warning.exec()
+            if warning.clickedButton() != proceed:
+                return
         env, account = self.host.env, self.target
         name = self.name.text().strip()
         preview, mappings = self.preview, self.mappings.copy()

@@ -59,7 +59,7 @@ tools/release.py 从上一可达版本标签收集提交，通过 GitHub GraphQL
 ### 发布步骤
 
 1. 对照上一版本递增 pyproject.toml 的 version 与 pixcake_tool/__init__.py 的 __version__，执行 `uv lock`。将“未发布”条目移入本版，核对日期和署名。运行 `uv run --locked python -m tools.release v0.1.2` 检查版本和更新内容，替换为实际版本。
-2. 完成检查、测试和审阅后提交。拉取请求运行静态检查和测试，推送 main 或手动运行 [构建工作流](.github/workflows/release.yml) 还会生成四个临时构建，保留 14 天。手动运行不会创建 Release。维护者可先验证四个平台产物。
+2. 完成检查、测试和审阅后提交。推送任意分支或创建、更新拉取请求时只运行[检查与测试](.github/workflows/check.yml)。两个工作流均可手动运行。[构建与发布](.github/workflows/release.yml) 会先调用检查流程，通过后生成四个平台的构建产物，保留 14 天。手动运行不会创建 Release。
 3. 确认工作区干净，在同一提交创建本地版本标签，例如 `git tag v0.1.2`。配置好 GitHub 远端并获得发布授权后，推送对应提交和该标签。只推本次发布标签，避免触发历史版本的工作流。
 4. 推送 v 开头的标签会触发正式发布。检查任务校验版本、更新日志和锁文件，四个独立构建都成功后，发布任务再检查标签指向、产物数量和 ZIP 完整性，生成 SHA256SUMS.txt，通过 GitHub CLI 创建 Release。只有发布任务需要 contents 写入及 issues、pull-requests 读取权限。仓库应限制发布标签的创建和修改权限。
 5. 核对 Release 正文、署名和四个下载包的校验值。若上传中断，先查看是否已存在草稿或正式版本，避免重复发布。已公开的版本不移动标签，修正内容后递增版本号。

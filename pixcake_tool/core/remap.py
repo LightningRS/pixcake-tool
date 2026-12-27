@@ -28,6 +28,11 @@ _DRIVE_RE = re.compile(r"^[a-zA-Z]:[/\\]")
 _SEGMENT_RE = re.compile(r"(?<![\w/-])user_(\d+)(?![\w])")
 
 
+def native_path(value: str) -> str:
+    """将外部文件系统路径转换为本机格式，兼容来自另一平台的项目包。"""
+    return str(Path(value.replace("\\", "/"))) if value else value
+
+
 def norm(path: str) -> str:
     """归一化用于比较的路径：统一 ``/``、去掉引号与首尾空白、``casefold``。"""
     text = path.strip().strip('"').strip("'")
@@ -160,7 +165,7 @@ def _looks_like_path(value: str) -> bool:
         return False
     if _URL_RE.match(value):
         return True
-    return bool(_DRIVE_RE.match(value)) or value.startswith("/") or is_workspace_rel(value)
+    return bool(_DRIVE_RE.match(value)) or value.startswith(("/", "\\")) or is_workspace_rel(value)
 
 
 # ---------------------------------------------------------------- 引用收集
@@ -362,18 +367,21 @@ class PathMapper:
 
     def map_external(self, value: str) -> tuple[str, bool]:
         """按根目录映射外部路径，返回 ``(新路径, 是否已映射)``。"""
+        if _URL_RE.match(value):
+            return value, False
+        value = native_path(value)
         for old_root, new_root in sorted(self.root_mappings.items(), key=lambda kv: len(kv[0]), reverse=True):
             if not old_root:
                 continue
             mapped = self.map_root(value, old_root, new_root)
             if mapped != value:
-                return mapped, True
+                return native_path(mapped), True
         return value, False
 
     def map_any(self, value: str, kind: PathKind) -> str:
         if kind in ("workspace_rel", "workspace_abs"):
             return self.map_workspace(value, kind)
-        if kind in ("external_image", "external_other"):
+        if kind in ("external_image", "external_dir", "external_other"):
             mapped, _ = self.map_external(value)
             return mapped
         return value
@@ -405,8 +413,7 @@ class PathMapper:
                 elif _URL_RE.match(node):
                     new_value = node
                 else:
-                    new_value, _ = self.map_external(node)
-                    new_value = self.map_label_path(new_value, node)
+                    new_value, _ = self.map_external(self.map_segments(node))
                 if new_value != node:
                     count += 1
                 return new_value
@@ -420,14 +427,6 @@ class PathMapper:
             return json.dumps(rewritten, ensure_ascii=False, separators=separator), count
         except (TypeError, ValueError):
             return raw, 0
-
-    def map_label_path(self, value: str, original: str) -> str:
-        """外部路径做段替换 + 根映射的组合改写。"""
-        mapped = self.map_segments(value)
-        mapped_root, _ = self.map_external(mapped)
-        if mapped_root != original:
-            return mapped_root
-        return value
 
     def _rewrite_raw_text(self, raw: str) -> tuple[str, int]:
         count = 0
@@ -486,17 +485,18 @@ def ref_exists(path: str, kind: PathKind) -> bool:
     return target.is_dir() if kind == "external_dir" else target.is_file()
 
 
-def common_ancestors(paths: list[str], levels: int = 4) -> list[tuple[str, int]]:
-    """统计缺失路径的公共祖先目录（用于建议重映射的根），返回 ``(目录, 命中数)``。"""
+def common_ancestors(directories: list[Path], levels: int = 4) -> list[tuple[str, int]]:
+    """先按覆盖数、再按深度排序，首选所有缺失项共有的最深目录。"""
     from collections import Counter
 
-    counter: Counter[str] = Counter()
-    for path in paths:
-        parts = PurePosixPath(path.replace("\\", "/")).parts
-        for depth in range(2, min(levels + 1, len(parts))):
-            ancestor = str(PurePosixPath(*parts[:depth]))
-            counter[ancestor] += 1
-    return counter.most_common(levels)
+    counter: Counter[Path] = Counter()
+    for directory in directories:
+        counter[directory] += 1
+        counter.update(directory.parents)
+    # 保留直接所在目录，便于分批映射不同分支。
+    ranked = sorted(counter, key=lambda path: (counter[path], len(path.parts)), reverse=True)
+    choices = dict.fromkeys(ranked[:levels] + directories[:100])
+    return [(str(path), counter[path]) for path in choices if path.parts]
 
 
 def collect_workspace_files(project_dir: Path, slim: bool = False) -> Iterator[tuple[str, Path]]:

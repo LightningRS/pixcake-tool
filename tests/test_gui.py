@@ -9,7 +9,7 @@ import pytest
 def test_window_round_trip(tmp_path, fixture_env, monkeypatch):
     monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
     pytest.importorskip("PySide6")
-    from PySide6.QtCore import QSettings, Qt
+    from PySide6.QtCore import QSettings, Qt, QTimer
     from PySide6.QtGui import QImage
     from PySide6.QtTest import QTest
     from PySide6.QtWidgets import QApplication, QFileDialog
@@ -102,6 +102,24 @@ def test_window_round_trip(tmp_path, fixture_env, monkeypatch):
         assert target.name.text() != target.preview.manifest.source.project_name
         assert window.size() == window.minimumSize()
         assert target.visibleRegion().contains(target.start.mapTo(target, target.start.rect().center()))
+        assert target.missing and "#c62828" in target.refs.text()
+        for hint in (target.refs, target.hint):
+            assert not hint.wordWrap()
+            assert hint.width() >= hint.sizeHint().width()
+
+        def answer_warning(proceed):
+            box = app.activeModalWidget()
+            assert box.defaultButton().text() == "返回映射"
+            assert str(len(target.missing)) in box.text()
+            if proceed:
+                next(button for button in box.buttons() if button.text() == "继续检查").click()
+            else:
+                box.defaultButton().click()
+
+        QTimer.singleShot(0, lambda: answer_warning(False))
+        target.start.click()
+        assert window.job is None and not dialogs
+        QTimer.singleShot(0, lambda: answer_warning(True))
         target.name.setText(target.preview.manifest.source.project_name)
         target.start.click()
         wait()
@@ -109,6 +127,7 @@ def test_window_round_trip(tmp_path, fixture_env, monkeypatch):
         assert "不会覆盖原项目" in dialogs[-1][1]
         assert not (tmp_path / "backups").exists()
         allow_duplicate = True
+        QTimer.singleShot(0, lambda: answer_warning(True))
         target.start.click()
         wait()
         assert [title for title, _ in dialogs[2:]] == ["确认导入", "确认导入同名项目", "导入完成"]

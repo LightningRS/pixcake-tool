@@ -232,7 +232,7 @@ def test_external_path_remap_via_root_mapping(env, tmp_path):
     manifest.external_refs.original_images = ["L:/照片/测试/DSC0001.ARW"]
     manifest.external_refs.original_dirs = []
     still_missing, ancestors = importer.plan_external_refs(manifest, {"L:/照片": str(tmp_path)})
-    assert still_missing == ["L:/照片/测试/DSC0001.ARW"]
+    assert still_missing == [str(Path("L:/照片/测试/DSC0001.ARW"))]
     assert ancestors
     mapped, ok = importer.PathMapper(
         old_user_id=1,
@@ -243,7 +243,7 @@ def test_external_path_remap_via_root_mapping(env, tmp_path):
         new_workspace_root=None,
         root_mappings={"L:/照片": "E:/photos"},
     ).map_external("L:/照片/测试/DSC0001.ARW")
-    assert ok and mapped == "E:/photos/测试/DSC0001.ARW"
+    assert ok and mapped == str(Path("E:/photos/测试/DSC0001.ARW"))
 
 
 def test_import_directory_refs_not_reported_missing(env, tmp_path):
@@ -296,3 +296,28 @@ def test_imported_project_row_keeps_cloud_state_columns(env, tmp_path):
     for column in ("cloudSavePath", "nasAbsolutePath", "nasOriginImagePath", "nasExportPath"):
         if column in row:
             assert row[column] is None, column
+
+
+def test_mixed_separators_and_common_directory(env, tmp_path):
+    manifest, _ = prepare_package(env, _export(env, tmp_path / "exports")[0].package_path)
+    refs = manifest.external_refs
+    root = "C:/temp/20261127-29绝区零FES"
+    photo = root + "/20261128/原始RAW/a.ARW"
+    folder = root + "/PixCake"
+    refs.original_images = [photo, photo.replace("/", "\\")]
+    refs.original_dirs = [folder.replace("/", "\\"), folder]
+    dest = tmp_path / "new"
+    mappings = {str(Path(root)): str(dest)}
+    missing, choices = importer.plan_external_refs(manifest, mappings)
+    assert missing == [str(Path(photo)), str(Path(folder))]
+    assert choices[0] == (str(Path(root)), 2)
+    assert len({Path(path) for path, _ in choices}) == len(choices)
+    assert all(path == str(Path(path.replace("\\", "/"))) for path, _ in choices)
+    raw = dest / "20261128/原始RAW"
+    raw.mkdir(parents=True)
+    (raw / "a.ARW").touch()
+    missing, choices = importer.plan_external_refs(manifest, mappings)
+    assert missing == [str(Path(folder))]
+    assert choices[0] == (str(Path(folder)), 1)
+    (dest / "PixCake").mkdir()
+    assert importer.plan_external_refs(manifest, mappings) == ([], [])

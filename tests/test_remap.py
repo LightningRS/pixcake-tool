@@ -4,8 +4,9 @@
 import json
 import shutil
 import sqlite3
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 
+from pixcake_tool.core import remap
 from pixcake_tool.core.remap import (
     PROJECT_DB_PATH_COLUMNS,
     PathMapper,
@@ -79,7 +80,7 @@ def test_rewrite_json_text():
     data = json.loads(new_text)
     assert count == 3
     assert data["list"][0]["localTuningMaskRecordPATH"] == "project/user_9/200/mask/a.bin"
-    assert data["original"] == "E:/photos/测试/DSC1.ARW"
+    assert data["original"] == str(Path("E:/photos/测试/DSC1.ARW"))
     assert data["url"] == "https://example.com/a.jpg"
     assert data["keep"] == "hello"
 
@@ -100,7 +101,7 @@ def test_map_workspace_abs_root_replacement():
         == "D:/Workspace/project/user_9/200/x.bin"
     )
     assert map_path_value("project/user_1/100/x.bin", mapper) == "project/user_9/200/x.bin"
-    assert map_path_value("L:/照片/a.ARW", mapper) == "L:/照片/a.ARW"
+    assert map_path_value("L:/照片/a.ARW", mapper) == str(Path("L:/照片/a.ARW"))
     assert map_path_value("https://example.com/a.jpg", mapper) == "https://example.com/a.jpg"
 
 
@@ -139,8 +140,8 @@ def test_collect_and_rewrite(fixture_env):
     conn = sqlite3.connect(work)
     thumb = conn.execute("SELECT projectId, extendId, originalImagePath FROM thumbnail ORDER BY id").fetchone()
     assert thumb[0] == 999
-    assert thumb[1] == "L:/照片/测试/DSC0001.ARW_999"
-    assert thumb[2] == "L:/照片/测试/DSC0001.ARW"
+    assert thumb[1] == str(Path("L:/照片/测试/DSC0001.ARW_999"))
+    assert thumb[2] == str(Path("L:/照片/测试/DSC0001.ARW"))
 
     row = conn.execute("SELECT presetJsonPath, paletteJsonPath, optExtInfo FROM thumb_opt_record").fetchone()
     assert f"/user_{user_id}/999/" in row[0]
@@ -183,3 +184,17 @@ def test_rewrite_extend_id_legacy_format(fixture_env):
     conn = sqlite3.connect(work)
     assert conn.execute("SELECT extendId FROM thumbnail WHERE id = 2").fetchone()[0] == legacy
     conn.close()
+
+
+def test_native_external_paths_on_both_platforms(monkeypatch):
+    root = "C:/temp/20261127-29绝区零FES"
+    paths = [root + r"\20261128/原始RAW", root + r"/PixCake\导出"]
+    for flavor, dest in ((PureWindowsPath, "D:/照片"), (PurePosixPath, "/Volumes/照片")):
+        monkeypatch.setattr(remap, "Path", flavor)
+        directories = [flavor(remap.native_path(path)) for path in paths]
+        choices = remap.common_ancestors(directories)
+        assert choices[0] == (str(flavor(root)), 2)
+        mapper = PathMapper(1, 1, 1, 1, None, None, {choices[0][0]: dest})
+        assert mapper.map_external(paths[0] + r"\a.ARW") == (
+            str(flavor(dest) / "20261128/原始RAW/a.ARW"), True
+        )

@@ -28,7 +28,7 @@ from pixcake_tool.core.db import (
 )
 from pixcake_tool.core.models import ImportPlan, Manifest
 from pixcake_tool.core.paths import AccountInfo, PixCakeEnv
-from pixcake_tool.core.remap import PathMapper, common_ancestors, ref_exists
+from pixcake_tool.core.remap import PathMapper, common_ancestors, native_path, ref_exists
 from pixcake_tool.core.rewrite import map_path_list, map_path_value, rewrite_database
 from pixcake_tool.core.versioning import check_app_version, check_package_header
 from pixcake_tool.util.log import log
@@ -141,7 +141,7 @@ def plan_external_refs(
     manifest: Manifest,
     root_mappings: dict[str, str] | None = None,
 ) -> tuple[list[str], list[tuple[str, int]]]:
-    """返回 ``(仍缺失的外部原图列表, 缺失父目录聚类)``。"""
+    """返回缺失的外部原图和目录，以及建议的映射根目录。"""
     mapper = PathMapper(
         old_user_id=manifest.source.user_id,
         new_user_id=manifest.source.user_id,
@@ -151,17 +151,14 @@ def plan_external_refs(
         new_workspace_root=None,
         root_mappings=root_mappings or {},
     )
-    still_missing: list[str] = []
-    for path in manifest.external_refs.original_images:
-        mapped, _ = mapper.map_external(path)
-        if not ref_exists(mapped, "external_image"):
-            still_missing.append(path)
-    # 外部目录只在完全没有命中时作为提示，不参与「外部原图缺失」计数
-    for path in manifest.external_refs.original_dirs:
-        mapped, _ = mapper.map_external(path)
-        if not ref_exists(mapped, "external_dir") and path not in still_missing:
-            still_missing.append(path)
-    return still_missing, common_ancestors(still_missing)
+    missing: dict[Path, Path] = {}
+    refs = manifest.external_refs
+    for paths, kind in ((refs.original_images, "external_image"), (refs.original_dirs, "external_dir")):
+        for path in dict.fromkeys(Path(native_path(value)) for value in paths if value):
+            mapped, _ = mapper.map_external(str(path))
+            if not ref_exists(mapped, kind):
+                missing[path] = path if kind == "external_dir" else path.parent
+    return [str(path) for path in missing], common_ancestors(list(missing.values()))
 
 
 def build_plan(
