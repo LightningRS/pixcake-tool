@@ -46,6 +46,7 @@ class Shell(QMainWindow):
         self.home = home
         self.settings = QSettings(str(home / "settings.ini"), QSettings.Format.IniFormat)
         self.job = None
+        self.uid = None
         self.env = None
         self.setWindowTitle("PixCake Tool  ·  像素蛋糕辅助工具")
         self.resize(1100, 760)
@@ -150,6 +151,7 @@ class Shell(QMainWindow):
         self.centralWidget().setEnabled(True)
         self.spinner.hide()
         self.status.setText(job.error or "就绪")
+        self.status.setToolTip(job.error or "")
         if job.error:
             message(self, "任务失败", job.error)
         else:

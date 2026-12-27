@@ -1,7 +1,7 @@
 from itertools import islice
 from pathlib import Path
 
-from PySide6.QtCore import QRect, QSize, Qt
+from PySide6.QtCore import QRect, QSignalBlocker, QSize, Qt
 from PySide6.QtGui import QColor, QImageReader, QPainter
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -133,6 +133,10 @@ class Gallery(QListWidget):
             self.addItem(item)
 
     def filter_items(self, query, select=False):
+        with QSignalBlocker(self):
+            return self._filter(query, select)
+
+    def _filter(self, query, select):
         count = 0
         for i in range(self.count()):
             item = self.item(i)

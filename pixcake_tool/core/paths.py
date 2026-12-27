@@ -240,6 +240,9 @@ def load_env(
     else:
         log.warning("未从注册表读取到 AppDataPath，尝试使用默认工作区路径")
         resolved_workspace = resolved_data_root.parent / ".PixCake-qt_pro Workspace"
+        if not resolved_workspace.is_dir() and (resolved_data_root / "project").is_dir():
+            resolved_workspace = resolved_data_root
+            log.info("使用包含 project 子目录的数据根作为工作区")
     if not resolved_workspace.is_dir():
         log.warning(f"工作区目录不存在: {resolved_workspace}")
 

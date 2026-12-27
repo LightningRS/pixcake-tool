@@ -88,3 +88,16 @@ def test_log_levels(tmp_path):
         assert "visible-warning" in contents and "visible-debug" in contents
     finally:
         log.remove()
+
+
+def test_workspace_fallback_and_override(tmp_path, monkeypatch):
+    monkeypatch.setattr(paths, "read_registry", lambda: {})
+    data = tmp_path / "data"
+    (data / "project").mkdir(parents=True)
+    assert paths.load_env(data).workspace_root == data
+    explicit = tmp_path / "custom"
+    explicit.mkdir()
+    assert paths.load_env(data, explicit).workspace_root == explicit
+    monkeypatch.setattr(paths, "read_registry", lambda: {"AppDataPath": str(explicit)})
+    assert paths.load_env(data).workspace_root == explicit
+    assert paths.load_env(data, data).workspace_root == data
