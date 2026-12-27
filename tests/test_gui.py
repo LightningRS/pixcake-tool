@@ -12,7 +12,7 @@ def test_window_round_trip(tmp_path, fixture_env, monkeypatch):
     from PySide6.QtCore import QSettings, Qt, QTimer
     from PySide6.QtGui import QImage
     from PySide6.QtTest import QTest
-    from PySide6.QtWidgets import QApplication, QFileDialog
+    from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox
 
     from gui import export, import_page, shell
     from gui.__main__ import build_window
@@ -40,13 +40,7 @@ def test_window_round_trip(tmp_path, fixture_env, monkeypatch):
     monkeypatch.setattr(shell, "message", lambda parent, title, text: errors.append(text))
     monkeypatch.setattr(export, "message", lambda *args: None)
     dialogs = []
-    allow_duplicate = False
-
-    def respond(parent, title, text, confirm=False):
-        dialogs.append((title, text))
-        return title != "确认导入同名项目" or allow_duplicate
-
-    monkeypatch.setattr(import_page, "message", respond)
+    monkeypatch.setattr(import_page, "message", lambda parent, title, text: dialogs.append((title, text)))
     window = build_window(tmp_path)
     window.show()
 
@@ -118,30 +112,66 @@ def test_window_round_trip(tmp_path, fixture_env, monkeypatch):
             assert not hint.wordWrap()
             assert hint.width() >= hint.sizeHint().width()
 
-        def answer_warning(proceed):
-            box = app.activeModalWidget()
-            assert box.defaultButton().text() == "返回映射"
-            assert str(len(target.missing)) in box.text()
-            if proceed:
-                next(button for button in box.buttons() if button.text() == "继续检查").click()
-            else:
-                box.defaultButton().click()
+        execute_dialog = QMessageBox.exec
+        cancel_at = "仍有原图或目录缺失"
+        backgrounds = []
 
-        QTimer.singleShot(0, lambda: answer_warning(False))
+        def respond(box):
+            title = box.windowTitle()
+            dialogs.append((title, box.text()))
+            buttons = {button.text(): button for button in box.buttons()}
+            action = "确认导入" if title == "确认导入" else "继续导入"
+            assert set(buttons) == {action, "取消"}
+            assert box.defaultButton() == buttons["取消"]
+            if title != "确认导入":
+                assert box.icon() == QMessageBox.Icon.Warning
+
+            def click():
+                if title == "确认导入":
+                    image = buttons[action].grab().toImage()
+                    backgrounds.append(image.pixelColor(image.width() // 2, image.height() // 8).name())
+                buttons["取消" if title == cancel_at else action].click()
+
+            QTimer.singleShot(0, click)
+            return execute_dialog(box)
+
+        monkeypatch.setattr(QMessageBox, "exec", respond)
         target.start.click()
-        assert window.job is None and not dialogs
-        QTimer.singleShot(0, lambda: answer_warning(True))
-        target.name.setText(target.preview.manifest.source.project_name)
+        assert window.job is None and len(dialogs) == 1
+        assert str(len(target.missing)) in dialogs[0][1]
+        dialogs.clear()
+        cancel_at = "确认导入"
         target.start.click()
         wait()
-        assert [title for title, _ in dialogs] == ["确认导入", "确认导入同名项目"]
-        assert "不会覆盖原项目" in dialogs[-1][1]
+        assert [title for title, _ in dialogs] == ["仍有原图或目录缺失", "确认导入"]
+        assert backgrounds == ["#ffda57"]
+        lines = dialogs[-1][1].splitlines()
+        assert lines[:3] == [
+            f"原项目名：{original_name}",
+            f"新项目名：{target.name.text()}",
+            f"原项目ID：{target.preview.manifest.source.project_id}",
+        ]
+        assert lines[3].startswith("新项目ID：")
+        assert lines[4:7] == ["目录映射：0 项", "", "提示：项目版本 10.0.5-199 低于本机版本 10.1.0-343"]
+        assert lines[7].startswith(f"提示：仍有 {len(target.missing)} 个外部原图或目录缺失")
         assert not (tmp_path / "backups").exists()
-        allow_duplicate = True
-        QTimer.singleShot(0, lambda: answer_warning(True))
+        dialogs.clear()
+        cancel_at = "确认导入同名项目"
+        target.name.setText(original_name)
         target.start.click()
         wait()
-        assert [title for title, _ in dialogs[2:]] == ["确认导入", "确认导入同名项目", "导入完成"]
+        assert [title for title, _ in dialogs] == ["仍有原图或目录缺失", "确认导入同名项目"]
+        assert dialogs[-1][1] == (
+            f"本地已存在名为【{original_name}】的项目，可能引起混淆（不会覆盖已有项目），是否确定继续导入？"
+        )
+        assert not (tmp_path / "backups").exists()
+        dialogs.clear()
+        cancel_at = None
+        target.start.click()
+        wait()
+        assert [title for title, _ in dialogs] == [
+            "仍有原图或目录缺失", "确认导入同名项目", "确认导入", "导入完成"
+        ]
         assert page.gallery.count() == 2
     finally:
         window.close()

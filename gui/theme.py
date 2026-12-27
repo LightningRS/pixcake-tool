@@ -21,6 +21,8 @@ QPushButton:hover {background:#edf0ff;border-color:#949fea;}
 QLineEdit:focus,QComboBox:focus {border-color:#5462dc;}
 QPushButton#primary {background:#4857cc; color:white; border-color:#4857cc; padding:10px 22px; font-weight:600;}
 QPushButton#primary:hover {background:#3544b5;}
+QPushButton#confirmImport {background:#ffda57; color:#382900; border-color:#d5a524; font-weight:600;}
+QPushButton#confirmImport:hover {background:#ffca28;}
 QPushButton:disabled,QPushButton#primary:disabled {background:#e3e7f2; border-color:#e3e7f2; color:#8792ab;}
 QListWidget#gallery {background:transparent; border:0; padding:0; outline:0;}
 QProgressBar::chunk {background:#5260d9;}

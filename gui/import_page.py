@@ -1,7 +1,7 @@
 from pathlib import Path
 
 from PySide6.QtCore import QLockFile, Qt
-from PySide6.QtWidgets import QFileDialog, QInputDialog, QLineEdit, QListWidget, QMessageBox
+from PySide6.QtWidgets import QFileDialog, QInputDialog, QLineEdit, QListWidget, QMessageBox, QPushButton
 
 from pixcake_tool.core import importer
 from pixcake_tool.core.models import ImportPlan
@@ -180,21 +180,29 @@ class ImportPage(Page):
             return
         self.update_maps({**self.mappings, old: new})
 
+    def _confirm_import(self, title: str, text: str, *, final: bool = False) -> bool:
+        box = QMessageBox(self)
+        box.setWindowTitle(title)
+        box.setTextFormat(Qt.TextFormat.PlainText)
+        box.setText(text)
+        if not final:
+            box.setIcon(QMessageBox.Icon.Warning)
+        proceed = QPushButton("确认导入" if final else "继续导入")
+        if final:
+            proceed.setObjectName("confirmImport")
+        box.addButton(proceed, QMessageBox.ButtonRole.AcceptRole)
+        cancel = box.addButton("取消", QMessageBox.ButtonRole.RejectRole)
+        box.setDefaultButton(cancel)
+        box.exec()
+        return box.clickedButton() == proceed
+
     def prepare(self) -> None:
-        if self.missing:
-            warning = QMessageBox(self)
-            warning.setIcon(QMessageBox.Icon.Warning)
-            warning.setWindowTitle("仍有原图或目录缺失")
-            warning.setText(
-                f"仍有 {len(self.missing)} 项外部原图或目录未找到。\n"
-                "继续导入后，部分照片可能无法打开。建议先重新定位缺失路径。"
-            )
-            proceed = warning.addButton("继续检查", QMessageBox.ButtonRole.AcceptRole)
-            cancel = warning.addButton("返回映射", QMessageBox.ButtonRole.RejectRole)
-            warning.setDefaultButton(cancel)
-            warning.exec()
-            if warning.clickedButton() != proceed:
-                return
+        if self.missing and not self._confirm_import(
+            "仍有原图或目录缺失",
+            f"仍有 {len(self.missing)} 项外部原图或目录未找到。\n"
+            "继续导入后，部分照片可能无法打开。建议先重新定位缺失路径。",
+        ):
+            return
         env, account = self.host.env, self.target
         name = self.name.text().strip()
         preview, mappings = self.preview, self.mappings.copy()
@@ -206,24 +214,25 @@ class ImportPage(Page):
 
     def confirm(self, plan: ImportPlan) -> None:
         env, account, preview = self.host.env, self.target, self.preview
+        if plan.same_name_ids and not self._confirm_import(
+            "确认导入同名项目",
+            f"本地已存在名为【{plan.project_name}】的项目，可能引起混淆（不会覆盖已有项目），是否确定继续导入？",
+        ):
+            return
         lines = [
-            f"将「{preview.manifest.source.project_name}」导入 {account.name}",
-            f"新项目   {plan.project_name}",
-            f"项目 ID   {plan.old_project_id} → {plan.new_project_id}",
-            f"工作区   {env.workspace_root}",
-            f"目录映射   {len(plan.root_mappings)} 项",
+            f"原项目名：{preview.manifest.source.project_name}",
+            f"新项目名：{plan.project_name}",
+            f"原项目ID：{plan.old_project_id}",
+            f"新项目ID：{plan.new_project_id}",
+            f"目录映射：{len(plan.root_mappings)} 项",
         ]
         warnings = self.warnings + plan.path_warnings
+        if warnings:
+            lines.append("")
         for warning in warnings:
             log.warning(warning)
-        if not message(self, "确认导入", "\n".join(lines + warnings), True):
-            return
-        if plan.same_name_ids and not message(
-            self,
-            "确认导入同名项目",
-            f"将新建一个独立项目，不会覆盖原项目。\n目标用户已有名为「{plan.project_name}」的项目，是否继续导入？",
-            True,
-        ):
+            lines.append("提示：" + warning.removeprefix("提示："))
+        if not self._confirm_import("确认导入", "\n".join(lines), final=True):
             return
         home = self.host.home
 

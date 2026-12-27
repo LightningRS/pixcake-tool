@@ -41,19 +41,13 @@ def row(*items):
     return layout
 
 
-def message(parent, title, text, confirm=False):
+def message(parent, title, text):
     box = QMessageBox(parent)
     box.setWindowTitle(title)
     box.setTextFormat(Qt.TextFormat.PlainText)
     box.setText(text[:1200])
     if len(text) > 1200:
         box.setDetailedText(text)
-    if confirm:
-        yes = box.addButton("确认导入", QMessageBox.ButtonRole.AcceptRole)
-        cancel = box.addButton("取消", QMessageBox.ButtonRole.RejectRole)
-        box.setDefaultButton(cancel)
-        box.exec()
-        return box.clickedButton() == yes
     box.addButton("知道了", QMessageBox.ButtonRole.AcceptRole)
     box.exec()
 
