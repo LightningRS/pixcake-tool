@@ -1,0 +1,109 @@
+name: 桌面端构建与发布
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+jobs:
+  check:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - uses: astral-sh/setup-uv@v7
+        with:
+          version: '0.14.0'
+      - run: uv sync --locked --python 3.13
+      - run: uv run --locked ruff check .
+      - run: uv run --locked python -c "import PySide6.QtTest"
+      - run: uv run --locked pytest -q -rs
+      - name: 核对发布版本与更新日志
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          TAG: ${{ github.ref_name }}
+        run: python -m tools.release "$env:TAG"
+
+  desktop:
+    needs: check
+    if: github.event_name != 'pull_request'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: windows-2025, target: windows-x86_64, arch: x64 }
+          - { runner: windows-11-arm, target: windows-arm64, arch: arm64 }
+          - { runner: macos-15-intel, target: macos-x86_64, arch: x64 }
+          - { runner: macos-15, target: macos-arm64, arch: arm64 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+          architecture: ${{ matrix.arch }}
+      - uses: astral-sh/setup-uv@v7
+        with:
+          version: '0.14.0'
+      - name: 准备原生构建环境
+        shell: bash
+        run: |
+          uv sync --locked --no-dev --python "$(python -c 'import sys;print(sys.executable)')"
+          uv pip install -r tools/build-requirements.txt
+      - name: 打包、检查体积并测试解压启动
+        run: uv run --no-sync python -m tools.package --expect ${{ matrix.target }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: desktop-${{ matrix.target }}
+          path: dist/*-${{ matrix.target }}.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+  publish:
+    needs: desktop
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      pull-requests: read
+      issues: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: desktop-*
+          merge-multiple: true
+          path: assets
+      - name: 汇总更新、贡献者与 SHA-256 并发布
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          python -m tools.release "$TAG" --assets assets
+          gh release create "$TAG" --verify-tag --title "PixCake Tool $TAG" \
+            --notes-file assets/notes.md assets/*.zip assets/SHA256SUMS.txt
