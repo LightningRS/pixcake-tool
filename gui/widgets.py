@@ -2,6 +2,7 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
+    QComboBox,
     QFileDialog,
     QHBoxLayout,
     QLabel,
@@ -87,3 +88,23 @@ class Page(QWidget):
 
     def reload(self):
         pass
+
+
+class Accounts(QComboBox):
+    def __init__(self, host):
+        super().__init__()
+        self.host = host
+        self.currentIndexChanged.connect(self.select_account)
+        host.account_changed.connect(self.sync)
+
+    def select_account(self, index):
+        self.host.switch(self.itemData(index))
+
+    def sync(self):
+        self.blockSignals(True)
+        self.clear()
+        if self.host.env:
+            for account in self.host.env.accounts:
+                self.addItem(account.name, account.user_id)
+            self.setCurrentIndex(self.findData(self.host.uid))
+        self.blockSignals(False)

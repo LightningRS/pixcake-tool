@@ -4,11 +4,12 @@ from pathlib import Path
 from PySide6.QtCore import QStandardPaths
 from PySide6.QtWidgets import QApplication
 
+from .export import Export
 from .settings import Settings
 from .shell import Shell
 from .theme import STYLE
 
-TOOLS = []
+TOOLS = [("导出项目", Export)]
 
 
 def build_window(home):
