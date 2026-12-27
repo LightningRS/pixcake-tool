@@ -21,10 +21,10 @@ from pathlib import Path
 from pixcake_tool.core import package as pkg
 from pixcake_tool.core.db import (
     backup_database,
-    collect_table_stats,
     integrity_check,
     readonly,
     table_columns,
+    table_row_count,
 )
 from pixcake_tool.core.models import ImportPlan, Manifest
 from pixcake_tool.core.paths import AccountInfo, PixCakeEnv
@@ -322,7 +322,7 @@ def _prepare_databases(
     extracted: Path,
     work_dir: Path,
 ) -> tuple[Path, Path | None, str, int]:
-    """解包后的数据库改写（工作副本），返回 ``(project.db 路径, craft.db 路径, 摘要, 缩略图行数)``。"""
+    """解包后的数据库改写（工作副本），返回 ``(project.db 路径, craft.db 路径, 摘要, 首页照片数)``。"""
     work_project_db = work_dir / "project.db"
     work_dir.mkdir(parents=True, exist_ok=True)
     shutil.copy2(extracted / pkg.PROJECT_DB_NAME, work_project_db)
@@ -339,8 +339,18 @@ def _prepare_databases(
     ok, message = integrity_check(work_project_db)
     if not ok:
         raise ImportError_(f"改写后的 project.db 完整性校验失败: {message}")
-    thumb_count = collect_table_stats(work_project_db).get("thumbnail", plan.manifest.source.thumbnail_count)
-    return work_project_db, work_craft_db, summary, int(thumb_count or 0)
+    # 回收站照片仍保留在 thumbnail 表中，旧版工具导入过的项目连清单总数也可能偏大。
+    source = plan.manifest.source
+    thumb_count = source.thumbnail_count
+    with readonly(work_project_db) as conn:
+        columns = table_columns(conn, "thumbnail")
+        if "inRecycleBin" in columns:
+            thumb_count = conn.execute(
+                "SELECT COUNT(*) FROM thumbnail WHERE COALESCE(inRecycleBin, 0) = 0"
+            ).fetchone()[0]
+        elif columns and "thumbnail_count" not in source.model_fields_set:
+            thumb_count = table_row_count(conn, "thumbnail")
+    return work_project_db, work_craft_db, summary, thumb_count
 
 
 def _write_user_base(

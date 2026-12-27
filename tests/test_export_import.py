@@ -3,6 +3,8 @@
 
 import shutil
 import sqlite3
+from contextlib import closing
+from pathlib import Path
 
 import pytest
 from conftest import copy_env
@@ -10,7 +12,7 @@ from conftest import copy_env
 from pixcake_tool.core import exporter, importer
 from pixcake_tool.core import package as pkg
 from pixcake_tool.core.importer import ImportError_, build_plan, generate_project_id, prepare_package
-from pixcake_tool.core.paths import load_env
+from pixcake_tool.core.paths import PixCakeEnv, load_env
 
 
 def _export(env, export_dir) -> list:
@@ -26,6 +28,34 @@ def test_list_projects(env, fixture_env):
     assert project.id == fixture_env["project_id"]
     assert project.thumbnail_count == 2
     assert project.has_project_db and project.has_workspace
+
+
+@pytest.mark.parametrize("visible, original_count", [(7, 7), (7, 19), (0, 0)])
+def test_import_excludes_recycled_photos(
+    env: PixCakeEnv, tmp_path: Path, visible: int, original_count: int
+) -> None:
+    account = env.accounts[0]
+    pid = exporter.list_projects(env, account)[0].id
+    with closing(sqlite3.connect(account.project_data_dir(pid) / "project.db")) as conn:
+        conn.execute("ALTER TABLE thumbnail ADD COLUMN inRecycleBin INTEGER DEFAULT 0")
+        conn.execute("DELETE FROM thumbnail")
+        conn.executemany(
+            "INSERT INTO thumbnail (projectId, inRecycleBin) VALUES (?, ?)",
+            [(pid, 0)] * visible + [(pid, 1)] * 12,
+        )
+        conn.commit()
+    with closing(sqlite3.connect(account.base_db)) as conn:
+        conn.execute("UPDATE project SET thumbnailCount = ? WHERE id = ?", (original_count, pid))
+        conn.commit()
+
+    package_path = _export(env, tmp_path / "exports")[0].package_path
+    manifest, _ = prepare_package(env, package_path)
+    result = importer.import_package(env, account, build_plan(env, account, package_path, manifest))
+    assert result.ok
+    imported = next(p for p in exporter.list_projects(env, account) if p.id == result.new_project_id)
+    assert imported.thumbnail_count == visible
+    with closing(sqlite3.connect(account.project_data_dir(imported.id) / "project.db")) as conn:
+        assert conn.execute("SELECT COUNT(*) FROM thumbnail WHERE inRecycleBin = 1").fetchone() == (12,)
 
 
 def test_export_then_import_same_account(env, tmp_path):

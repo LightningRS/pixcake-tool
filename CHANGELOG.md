@@ -2,6 +2,8 @@
 
 ## 未发布
 
+- 修复导入项目后首页照片总数误含回收站照片的问题，保留回收站记录。
+
 ## 0.1.2（2026-12-27）
 
 - 提供 Windows x86_64、Windows ARM64、macOS Intel 和 Apple Silicon 四种独立运行包，解压后无需另装 Python。
