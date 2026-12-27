@@ -3,8 +3,9 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt, QUrl
 from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import QComboBox, QDialog, QPlainTextEdit, QVBoxLayout
+from PySide6.QtWidgets import QComboBox, QDialog, QGridLayout, QPlainTextEdit, QVBoxLayout
 
+from pixcake_tool import __version__
 from pixcake_tool.util.log import LEVELS
 
 from . import about
@@ -34,8 +35,27 @@ class Settings(Page):
         self.body.addLayout(row(None, button("保存并重新扫描", self.save, True)))
         self.body.addStretch()
         self.body.addWidget(label("关于 PixCake Tool", "section"))
-        self.versions = label()
-        self.body.addWidget(self.versions)
+        versions = QGridLayout()
+        versions.setHorizontalSpacing(14)
+        versions.setVerticalSpacing(2)
+        versions.setColumnMinimumWidth(2, 16)
+        versions.setColumnStretch(5, 1)
+        self.local_version = label()
+        versions.addWidget(label("像素蛋糕"), 0, 0)
+        versions.addWidget(self.local_version, 0, 1)
+        versions.addWidget(label("工具版本"), 0, 3)
+        versions.addWidget(label(__version__), 0, 4)
+        if about.UPDATED:
+            versions.addWidget(label("更新日期"), 1, 0)
+            versions.addWidget(label(about.UPDATED), 1, 1)
+        if about.DISPLAY_COMMIT:
+            versions.addWidget(label("构建提交" if about.COMMIT else "当前提交"), 1, 3)
+            versions.addWidget(label(about.DISPLAY_COMMIT), 1, 4)
+        for index in range(versions.count()):
+            field = versions.itemAt(index).widget()
+            field.setWordWrap(False)
+            field.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.body.addLayout(versions)
         self.links = label()
         self.links.setTextFormat(Qt.TextFormat.RichText)
         self.links.setTextInteractionFlags(Qt.TextInteractionFlag.TextBrowserInteraction)
@@ -78,11 +98,7 @@ class Settings(Page):
             self.auto[key] = detected if not saved else None
             field.edit.setText(saved or detected)
             field.edit.setCursorPosition(0)
-        details = about.versions(env).replace("\n", "　　 ")
-        if about.COMMIT:
-            details += f"\n更新日期    {about.UPDATED}　　 构建提交    {about.COMMIT}"
-        self.versions.setText(details)
-        self.versions.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.local_version.setText(env.app_version if env and env.app_version else "未知")
 
     def save(self):
         values = {}
