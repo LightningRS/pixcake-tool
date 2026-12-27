@@ -1,3 +1,6 @@
+import sqlite3
+from contextlib import closing
+
 import pytest
 
 from gui import transfer
@@ -41,8 +44,42 @@ def test_guarded_round_trip(env, preview, tmp_path):
     assert result.ok
     assert (result.backup_dir / "user-base.db").is_file()
     assert importer.project_name_exists(account, name)
-    with pytest.raises(ValueError, match="已存在"):
-        transfer.prepare(env, account, preview, name, {})
+    repeat = transfer.prepare(env, account, preview, name, {})
+    assert repeat.same_name_ids == (plan.new_project_id,)
+    original = account.project_data_dir(plan.new_project_id) / "project.db"
+    before = original.read_bytes()
+    assert transfer.execute(env, account, preview, repeat, tmp_path / "backups", print).ok
+    assert original.read_bytes() == before
+    assert importer.active_project_ids_by_name(account, name) == (plan.new_project_id, repeat.new_project_id)
+
+
+@pytest.mark.parametrize("table", ["project", "recycle_bin_project"])
+def test_deleted_name_is_available_but_id_reserved(env, preview, tmp_path, table):
+    account = env.accounts[0]
+    source = preview.manifest.source
+    name = f"{source.project_name}_导入"
+    reserved = source.project_id + 1
+    with closing(sqlite3.connect(account.base_db)) as conn, conn:
+        if table == "project":
+            conn.execute("INSERT INTO project (id, name, disable) VALUES (?, ?, 1)", (reserved, name))
+        else:
+            conn.execute("INSERT INTO recycle_bin_project VALUES (?, ?)", (reserved, name))
+    assert importer.suggest_import_name(account, source.project_name) == name
+    assert importer.project_id_exists(account, reserved)
+    plan = transfer.prepare(env, account, preview, name, {})
+    assert not plan.same_name_ids and plan.new_project_id != reserved
+    assert transfer.execute(env, account, preview, plan, tmp_path / "backups", print).ok
+    assert importer.active_project_ids_by_name(account, name) == (plan.new_project_id,)
+
+
+def test_new_name_conflict_requires_reconfirmation(env, preview, tmp_path):
+    account = env.accounts[0]
+    plan = transfer.prepare(env, account, preview, "new", {})
+    with closing(sqlite3.connect(account.base_db)) as conn, conn:
+        conn.execute("INSERT INTO project (id, name) VALUES (?, 'new')", (plan.new_project_id + 1,))
+    with pytest.raises(ValueError, match="变化"):
+        transfer.execute(env, account, preview, plan, tmp_path, print)
+    assert not importer.project_id_exists(account, plan.new_project_id)
 
 
 def test_recheck_before_writing(env, preview, tmp_path, monkeypatch):

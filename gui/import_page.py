@@ -4,6 +4,7 @@ from PySide6.QtCore import QLockFile
 from PySide6.QtWidgets import QFileDialog, QInputDialog, QLineEdit, QListWidget
 
 from pixcake_tool.core import importer
+from pixcake_tool.core.models import ImportPlan
 from pixcake_tool.core.remap import PathMapper
 from pixcake_tool.util.log import log
 
@@ -106,7 +107,7 @@ class ImportPage(Page):
         mode = "精简" if manifest.slim else "完整"
         subtitle = f"来自 user_{src.user_id}    ·    {src.thumbnail_count} 张    ·    {mode}包    ·    版本 {src.app_version or '未知'}    ·    {manifest.total_size() / 1048576:.1f} MB"
         if name != src.project_name:
-            subtitle += "\n同名项目已存在，已建议新名称。"
+            subtitle += "\n已建议新名称，也可改回原名。确认后将新建同名项目。"
         self.warnings = self.preview.warnings.copy()
         if src.user_id != self.target.user_id:
             self.warnings.append("跨用户导入可能影响部分编辑记录和缩略图关联，请核对导入结果。")
@@ -168,7 +169,7 @@ class ImportPage(Page):
             self.confirm,
         )
 
-    def confirm(self, plan):
+    def confirm(self, plan: ImportPlan) -> None:
         env, account, preview = self.host.env, self.target, self.preview
         lines = [
             f"将「{preview.manifest.source.project_name}」导入 {account.name}",
@@ -181,6 +182,13 @@ class ImportPage(Page):
         for warning in warnings:
             log.warning(warning)
         if not message(self, "确认导入", "\n".join(lines + warnings), True):
+            return
+        if plan.same_name_ids and not message(
+            self,
+            "确认导入同名项目",
+            f"将新建一个独立项目，不会覆盖原项目。\n目标用户已有名为「{plan.project_name}」的项目，是否继续导入？",
+            True,
+        ):
             return
         home = self.host.home
 

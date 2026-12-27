@@ -39,7 +39,14 @@ def test_window_round_trip(tmp_path, fixture_env, monkeypatch):
     errors = []
     monkeypatch.setattr(shell, "message", lambda parent, title, text: errors.append(text))
     monkeypatch.setattr(export, "message", lambda *args: None)
-    monkeypatch.setattr(import_page, "message", lambda *args: True)
+    dialogs = []
+    allow_duplicate = False
+
+    def respond(parent, title, text, confirm=False):
+        dialogs.append((title, text))
+        return title != "确认导入同名项目" or allow_duplicate
+
+    monkeypatch.setattr(import_page, "message", respond)
     window = build_window(tmp_path)
     window.show()
 
@@ -88,12 +95,23 @@ def test_window_round_trip(tmp_path, fixture_env, monkeypatch):
         monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *args: (str(archive), ""))
         window.nav.setCurrentRow(1)
         target = window.pages.widget(1)
+        window.resize(window.minimumSize())
         target.choose.click()
         wait()
         assert target.preview.manifest.slim
         assert target.name.text() != target.preview.manifest.source.project_name
+        assert window.size() == window.minimumSize()
+        assert target.visibleRegion().contains(target.start.mapTo(target, target.start.rect().center()))
+        target.name.setText(target.preview.manifest.source.project_name)
         target.start.click()
         wait()
+        assert [title for title, _ in dialogs] == ["确认导入", "确认导入同名项目"]
+        assert "不会覆盖原项目" in dialogs[-1][1]
+        assert not (tmp_path / "backups").exists()
+        allow_duplicate = True
+        target.start.click()
+        wait()
+        assert [title for title, _ in dialogs[2:]] == ["确认导入", "确认导入同名项目", "导入完成"]
         assert page.gallery.count() == 2
     finally:
         window.close()

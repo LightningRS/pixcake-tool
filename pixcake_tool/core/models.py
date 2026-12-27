@@ -170,6 +170,7 @@ class ImportPlan(BaseModel):
     new_project_id: int
     project_name: str
     renamed: bool = False
+    same_name_ids: tuple[int, ...] = ()
     path_warnings: list[str] = Field(default_factory=list)
     missing_external: int = 0
     missing_files: int = 0

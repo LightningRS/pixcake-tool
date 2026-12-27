@@ -77,18 +77,15 @@ def prepare_package(env: PixCakeEnv, package_path: Path) -> tuple[Manifest, list
 # ---------------------------------------------------------------- 冲突处理
 
 
-def project_name_exists(account: AccountInfo, name: str) -> bool:
-    """目标账户中是否已存在同名项目（``recycle_bin_project`` 中的名称也算冲突）。"""
+def active_project_ids_by_name(account: AccountInfo, name: str) -> tuple[int, ...]:
+    """仅统计项目列表中可见的同名项目，删除记录仍参与 ID 冲突检查。"""
     with readonly(account.base_db) as conn:
-        row = conn.execute("SELECT 1 FROM project WHERE name = ? LIMIT 1", (name,)).fetchone()
-        if row:
-            return True
-        tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
-        if "recycle_bin_project" in tables:
-            return (
-                conn.execute("SELECT 1 FROM recycle_bin_project WHERE name = ? LIMIT 1", (name,)).fetchone() is not None
-            )
-    return False
+        rows = conn.execute("SELECT id FROM project WHERE name = ? AND COALESCE(disable, 0) = 0 ORDER BY id", (name,))
+        return tuple(row[0] for row in rows)
+
+
+def project_name_exists(account: AccountInfo, name: str) -> bool:
+    return bool(active_project_ids_by_name(account, name))
 
 
 def suggest_import_name(account: AccountInfo, name: str) -> str:
@@ -192,6 +189,7 @@ def build_plan(
         old_project_id=old_pid,
         new_project_id=new_pid,
         project_name=project_name,
+        same_name_ids=active_project_ids_by_name(account, project_name),
         renamed=renamed,
         missing_external=len(missing),
         missing_files=missing_files,
