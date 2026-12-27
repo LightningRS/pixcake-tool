@@ -25,7 +25,7 @@ def test_window_round_trip(tmp_path, fixture_env, monkeypatch):
     settings = QSettings(str(tmp_path / "settings.ini"), QSettings.Format.IniFormat)
     for key in ("data", "workspace"):
         settings.setValue(key, str(fixture_env[key + "_root"]))
-    settings.setValue("output", str(tmp_path / "out"))
+    monkeypatch.chdir(tmp_path)
     settings.sync()
     image = QImage(48, 30, QImage.Format.Format_RGB32)
     image.fill(Qt.GlobalColor.blue)
@@ -58,7 +58,7 @@ def test_window_round_trip(tmp_path, fixture_env, monkeypatch):
         page.mode.setCurrentIndex(1)
         page.start.click()
         wait()
-        archive = next((tmp_path / "out").glob("*.pxproj"))
+        archive = next((tmp_path / "exports").glob("*.pxproj"))
         monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *args: (str(archive), ""))
         window.nav.setCurrentRow(1)
         target = window.pages.widget(1)

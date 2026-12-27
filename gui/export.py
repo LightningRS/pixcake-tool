@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from PySide6.QtCore import QStandardPaths, QUrl
+from PySide6.QtCore import QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QComboBox, QLineEdit
 
@@ -36,11 +36,7 @@ class Export(Page):
         self.mode = QComboBox()
         self.mode.addItem("完整导出  ·  保留缓存", False)
         self.mode.addItem("精简导出  ·  跳过预览缓存", True)
-        default = (
-            Path(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DocumentsLocation))
-            / "PixCake Exports"
-        )
-        self.folder = Directory(host.settings.value("output", str(default)))
+        self.folder = Directory(Path.cwd() / "exports")
         self.body.addLayout(
             row(label("保存到", "section"), self.folder, button("打开目录", self.open_folder))
         )
@@ -101,7 +97,6 @@ class Export(Page):
         ):
             message(self, "请选择其他位置", "请将备份保存在像素蛋糕项目目录之外。")
             return
-        self.host.settings.setValue("output", str(target))
         self.host.submit(
             "正在打包项目…",
             lambda report: export_projects(env, account, projects, target, slim, report),

@@ -72,8 +72,9 @@ class ImportPage(Page):
             widget.setEnabled(False)
 
     def pick(self):
+        folder = Path.cwd() / "exports"
         filename, _ = QFileDialog.getOpenFileName(
-            self, "选择项目包", self.host.settings.value("output", ""), "像素蛋糕项目包 (*.pxproj)"
+            self, "选择项目包", str(folder if folder.is_dir() else Path.cwd()), "像素蛋糕项目包 (*.pxproj)"
         )
         if not filename:
             return
