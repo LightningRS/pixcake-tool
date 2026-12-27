@@ -10,6 +10,7 @@
 import os
 import re
 import subprocess
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -106,6 +107,8 @@ def read_registry() -> dict[str, str]:
 
 def default_data_root() -> Path:
     appdata = os.environ.get("APPDATA")
+    if not appdata and sys.platform == "darwin":
+        return Path.home() / "Library" / "Application Support" / "PixCake-qt_pro"
     if not appdata:
         raise PixCakeNotFoundError("环境变量 APPDATA 不存在，无法定位像素蛋糕数据目录")
     return Path(appdata) / "PixCake-qt_pro"
@@ -262,7 +265,16 @@ def load_env(
 
 
 def is_app_running(process_name: str = APP_PROCESS_NAME) -> bool:
-    """检测像素蛋糕主程序是否在运行（Windows 下用 tasklist，其他平台返回 False）。"""
+    """写入前按平台检查进程，检查失败时停止导入。"""
+    if sys.platform == "darwin":
+        try:
+            output = subprocess.run(
+                ["/bin/ps", "-ax", "-o", "comm="], capture_output=True, text=True, timeout=15, check=True
+            ).stdout
+        except (OSError, subprocess.SubprocessError) as exc:
+            raise RuntimeError(f"无法检查像素蛋糕运行状态: {exc}") from exc
+        names = {Path(process_name).stem.casefold(), "pixcake-qt_pro", "像素蛋糕"}
+        return any(Path(line.strip()).name.casefold() in names for line in output.splitlines())
     if os.name != "nt":
         return False
     try:

@@ -23,7 +23,11 @@ def build_window(home):
     return window
 
 
-def main():
+def main() -> int:
+    if len(sys.argv) == 3 and sys.argv[1] == "--smoke-test":
+        from .smoke import smoke_test
+
+        return smoke_test(Path(sys.argv[2]), build_window)
     app = QApplication(sys.argv)
     app.setApplicationName("PixCake Tool")
     app.setStyle("Fusion")
