@@ -171,13 +171,17 @@ class ImportPage(Page):
         old = old.strip()
         if not ok or not old:
             return
-        new = QFileDialog.getExistingDirectory(self, "选择本机对应文件夹")
+        start = Path(self.host.settings.value("remap_parent", "", type=str))
+        if not start.is_absolute() or not start.is_dir():
+            start = Path.cwd()
+        new = QFileDialog.getExistingDirectory(self, "选择本机对应文件夹", str(start))
         if not new:
             return
         old, new = native_path(old), native_path(new)
         if Path(old) == Path(new) or not any(PathMapper.map_root(p, old, new) != p for p in self.missing):
             message(self, "映射无效", "原文件夹与缺失路径不匹配，或新旧文件夹相同。")
             return
+        self.host.settings.setValue("remap_parent", str(Path(new).parent))
         self.update_maps({**self.mappings, old: new})
 
     def _confirm_import(self, title: str, text: str, *, final: bool = False) -> bool:

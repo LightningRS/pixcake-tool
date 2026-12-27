@@ -12,7 +12,7 @@ def test_window_round_trip(tmp_path, fixture_env, monkeypatch):
     from PySide6.QtCore import QSettings, Qt, QTimer
     from PySide6.QtGui import QImage
     from PySide6.QtTest import QTest
-    from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox
+    from PySide6.QtWidgets import QApplication, QFileDialog, QInputDialog, QMessageBox
 
     from gui import export, import_page, shell
     from gui.__main__ import build_window
@@ -111,6 +111,27 @@ def test_window_round_trip(tmp_path, fixture_env, monkeypatch):
         for hint in (target.refs, target.hint):
             assert not hint.wordWrap()
             assert hint.width() >= hint.sizeHint().width()
+
+        selected = tmp_path / "相册" / "原图"
+        selected.mkdir(parents=True)
+        starts = []
+
+        def choose_directory(parent, title, directory):
+            starts.append(Path(directory))
+            return str(selected) if len(starts) == 1 else ""
+
+        monkeypatch.setattr(QInputDialog, "getItem", lambda *args: (args[3][0], True))
+        monkeypatch.setattr(QFileDialog, "getExistingDirectory", choose_directory)
+        target.add.click()
+        wait()
+        assert str(selected) in target.mappings.values()
+        target.reset.click()
+        wait()
+        target.add.click()
+        target.add.click()
+        selected.parent.rename(tmp_path / "已移动")
+        target.add.click()
+        assert starts == [tmp_path, selected.parent, selected.parent, tmp_path]
 
         execute_dialog = QMessageBox.exec
         cancel_at = "仍有原图或目录缺失"
