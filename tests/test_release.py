@@ -1,6 +1,7 @@
 """发布测试只操作仿真产物和离线的 GitHub 响应。"""
 
 import hashlib
+import io
 import sys
 import zipfile
 from pathlib import Path
@@ -113,3 +114,25 @@ def test_architecture_gate(monkeypatch):
     monkeypatch.setattr(package.platform, "machine", lambda: "i686")
     with pytest.raises(RuntimeError, match="架构"):
         package.Target.current("1.0.0")
+
+
+@pytest.mark.parametrize("arch", ["x86_64", "arm64"])
+def test_windows_archive_cp1252(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, arch: str) -> None:
+    """模拟英文 Windows Runner 重定向输出，确保体积日志不会中断启动检查。"""
+    target = package.Target(system="windows", arch=arch, version="0.1.2", commit="abc", date="2026-12-27")
+    root = tmp_path / target.name
+    root.mkdir()
+    exe = root / "PixCakeTool.exe"
+    exe.write_bytes(b"fixture")
+    (tmp_path / "dist").mkdir()
+    monkeypatch.setattr(package.build, "ROOT", tmp_path)
+    checked = []
+    monkeypatch.setattr(package, "smoke", lambda path, *_: checked.append(path.read_bytes()))
+    output = io.BytesIO()
+    with io.TextIOWrapper(output, encoding="cp1252", errors="strict") as stream:
+        with monkeypatch.context() as context:
+            context.setattr(sys, "stdout", stream)
+            archive = package.archive(root, exe, target, tmp_path)
+        assert b"MiB" in output.getvalue()
+    assert checked == [b"fixture"]
+    assert archive.is_file()

@@ -142,7 +142,7 @@ def archive(root: Path, exe: Path, target: Target, work: Path) -> Path:
             z.extractall(extracted)
     size = output.stat().st_size / 2**20
     total = sum(p.stat().st_size for p in root.rglob("*") if p.is_file() and not p.is_symlink()) / 2**20
-    print(f"{output.name}  ZIP {size:.2f} MiB / 目录 {total:.2f} MiB", flush=True)
+    print(f"{output.name}  ZIP {size:.2f} MiB / unpacked {total:.2f} MiB", flush=True)
     if size > MAX_MIB:
         raise RuntimeError(f"压缩包超过 {MAX_MIB} MiB，检查新增依赖")
     smoke(extracted / exe.relative_to(root.parent), target, work)
