@@ -1,0 +1,13 @@
+This bundle uses the Qt 6 libraries, PySide6 and Shiboken6 under the GNU
+Lesser General Public License version 3. See LGPL-3.0.txt and GPL-3.0.txt.
+Copyright The Qt Company Ltd. and other contributors.
+The libraries are dynamically linked. You may replace them with compatible
+modified versions and reverse engineer the application to debug such modifications.
+
+See DEPENDENCIES.txt for the exact versions in this distribution.
+Upstream source archives (choose the matching Qt version):
+https://download.qt.io/archive/qt/
+https://download.qt.io/official_releases/QtForPython/
+https://code.qt.io/cgit/pyside/pyside-setup.git/
+https://code.qt.io/cgit/qt/qtbase.git/
+https://code.qt.io/cgit/qt/qtimageformats.git/
