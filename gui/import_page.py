@@ -26,6 +26,8 @@ class ImportPage(Page):
         self.body.addLayout(row(self.path, self.choose))
         self.summary = label()
         self.body.addWidget(self.summary)
+        self.info = label(role="info")
+        self.body.addWidget(self.info)
         self.accounts = Accounts(host, shared=False)
         self.accounts.currentIndexChanged.connect(self.change_target)
         self.name = QLineEdit()
@@ -42,7 +44,7 @@ class ImportPage(Page):
         self.paths = QListWidget()
         self.body.addWidget(self.paths, 1)
         self.start = button("检查并导入", self.prepare, True)
-        self.hint = label("确认导入前不会写入目标项目。")
+        self.hint = label("检查通过前，不会实际写入项目")
         self.hint.setWordWrap(False)
         self.body.addLayout(row(self.hint, None, self.start))
         self.preview = None
@@ -71,6 +73,7 @@ class ImportPage(Page):
         self.name.clear()
         self.name.setEnabled(False)
         self.summary.setText("选择项目包后将检查版本、数据库和工作区文件清单。")
+        self.info.hide()
         self.refs.setText("外部原图")
         self.paths.clear()
         for widget in (self.start, self.add, self.reset):
@@ -109,13 +112,24 @@ class ImportPage(Page):
         self.name.setText(name)
         self.path.setText(str(self.preview.path))
         mode = "精简" if manifest.slim else "完整"
-        subtitle = f"来自 user_{src.user_id}    ·    {src.thumbnail_count} 张    ·    {mode}包    ·    版本 {src.app_version or '未知'}    ·    {manifest.total_size() / 1048576:.1f} MB"
+        lines = [
+            f"来自 user_{src.user_id}    ·    {src.thumbnail_count} 张    ·    {mode}包"
+            f"    ·    版本 {src.app_version or '未知'}    ·    {manifest.total_size() / 1048576:.1f} MB"
+        ]
+        tips = []
         if name != src.project_name:
-            subtitle += "\n已建议新名称，也可改回原名。确认后将新建同名项目。"
+            tips.append(f"提示：本地已存在名为【{src.project_name}】的项目，建议改名以防混淆")
         self.warnings = self.preview.warnings.copy()
         if src.user_id != self.target.user_id:
             self.warnings.append("跨用户导入可能影响部分编辑记录和缩略图关联，请核对导入结果。")
-        self.summary.setText(subtitle + "\n" + "\n".join(self.warnings))
+        for warning in self.warnings:
+            if warning.startswith("提示："):
+                tips.append(warning)
+            else:
+                lines.append(warning)
+        self.summary.setText("\n".join(lines))
+        self.info.setText("\n".join(tips))
+        self.info.setVisible(bool(tips))
         self.start.setEnabled(True)
 
     def show_refs(self, data):

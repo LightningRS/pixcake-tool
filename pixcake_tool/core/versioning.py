@@ -3,7 +3,7 @@
 
 规则（见调研文档 §4）：
 - 包内应用版本 > 本机版本 ⇒ 拒绝导入；
-- 包内应用版本 < 本机版本（含 build 不同）⇒ 警告，用户确认后可继续；
+- 包内应用版本 < 本机版本（含 build 不同）⇒ 提示，用户确认后可继续；
 - 相等 ⇒ 正常继续；
 - 任一侧版本无法解析 ⇒ 警告但允许继续。
 """
@@ -68,8 +68,7 @@ def check_app_version(package_version: str | None, local_version: str | None) ->
     if relation < 0:
         return VersionCheckResult(
             Verdict.WARN,
-            f"导出端版本 {package_version} 低于本机版本 {local_version}，"
-            "导入后项目将按本机版本继续使用，可能触发升级迁移，建议先备份",
+            f"提示：项目版本 {package_version} 低于本机版本 {local_version}",
         )
     return VersionCheckResult(Verdict.OK, f"版本一致（{local_version}）")
 

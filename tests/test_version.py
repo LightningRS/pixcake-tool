@@ -46,6 +46,13 @@ def test_check_app_version(package, local, verdict):
     assert check_app_version(package, local).verdict is verdict
 
 
+def test_older_package_message_is_short():
+    """旧包只提示版本差异，迁移由像素蛋糕自行处理。"""
+    result = check_app_version("10.0.5-199", "10.1.0-343")
+    assert result.message == "提示：项目版本 10.0.5-199 低于本机版本 10.1.0-343"
+    assert result.needs_confirm
+
+
 def _manifest(**kwargs) -> Manifest:
     source = ManifestSource(user_id=1, project_id=2, project_name="p")
     return Manifest(source=source, project_db=DbEntry(path="db/project.db", sha256="x"), **kwargs)

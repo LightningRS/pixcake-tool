@@ -87,6 +87,7 @@ def test_window_round_trip(tmp_path, fixture_env, monkeypatch):
         window.pages.widget(1).pick()
         assert Path(dirs[0]) == tmp_path
         page.mode.setCurrentIndex(1)
+        window.env.app_version = "10.0.5-199"
         page.start.click()
         wait()
         archive = next((tmp_path / "exports").glob("*.pxproj"))
@@ -96,6 +97,7 @@ def test_window_round_trip(tmp_path, fixture_env, monkeypatch):
         window.nav.setCurrentRow(1)
         target = window.pages.widget(1)
         window.resize(window.minimumSize())
+        window.env.app_version = "10.1.0-343"
         target.choose.click()
         wait()
         assert target.preview.manifest.slim
@@ -103,6 +105,15 @@ def test_window_round_trip(tmp_path, fixture_env, monkeypatch):
         assert window.size() == window.minimumSize()
         assert target.visibleRegion().contains(target.start.mapTo(target, target.start.rect().center()))
         assert target.missing and "#c62828" in target.refs.text()
+        original_name = target.preview.manifest.source.project_name
+        assert target.info.isVisible()
+        assert target.info.text().splitlines() == [
+            f"提示：本地已存在名为【{original_name}】的项目，建议改名以防混淆",
+            "提示：项目版本 10.0.5-199 低于本机版本 10.1.0-343",
+        ]
+        assert target.info.palette().windowText().color().name() == "#1a3f8f"
+        assert target.info.height() >= target.info.heightForWidth(target.info.width())
+        assert target.hint.text() == "检查通过前，不会实际写入项目"
         for hint in (target.refs, target.hint):
             assert not hint.wordWrap()
             assert hint.width() >= hint.sizeHint().width()

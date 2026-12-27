@@ -10,6 +10,7 @@ QListWidget#nav::item:selected {color:white; background:#4857cc;}
 QLabel#heading {font-size:25px; font-weight:700;}
 QLabel#section {font-size:15px; font-weight:600;}
 QLabel#muted {color:#596681; font-size:13px;}
+QLabel#info {color:#1a3f8f; font-size:13px;}
 QLineEdit,QComboBox,QPushButton,QListWidget,QTableWidget {
     background:white; border:1px solid #d7ddec; border-radius:7px; padding:8px 12px;
     selection-background-color:#5260d9;selection-color:white;
