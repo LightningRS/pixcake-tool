@@ -91,9 +91,11 @@ class Page(QWidget):
 
 
 class Accounts(QComboBox):
-    def __init__(self, host):
+    def __init__(self, host, *, shared=True):
         super().__init__()
         self.host = host
+        if not shared:
+            return
         self.currentIndexChanged.connect(self.select_account)
         host.account_changed.connect(self.sync)
 

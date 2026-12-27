@@ -25,7 +25,8 @@ class ImportPage(Page):
         self.body.addLayout(row(self.path, self.choose))
         self.summary = label()
         self.body.addWidget(self.summary)
-        self.accounts = Accounts(host)
+        self.accounts = Accounts(host, shared=False)
+        self.accounts.currentIndexChanged.connect(self.change_target)
         self.name = QLineEdit()
         self.name.setPlaceholderText("校验后可编辑项目名")
         self.body.addLayout(
@@ -39,7 +40,22 @@ class ImportPage(Page):
         self.body.addWidget(self.paths, 1)
         self.start = button("检查并导入", self.prepare, True)
         self.body.addLayout(row(label("确认导入前不会写入目标项目。"), None, self.start))
-        host.account_changed.connect(self.reload)
+        self.preview = None
+
+    @property
+    def target(self):
+        uid = self.accounts.currentData()
+        return self.host.env.account(uid) if uid is not None else None
+
+    def change_target(self):
+        if self.preview:
+            preview, account = self.preview, self.target
+            self.start.setEnabled(False)
+            self.host.submit(
+                "正在检查项目名称…",
+                lambda report: importer.suggest_import_name(account, preview.manifest.source.project_name),
+                self.show_name,
+            )
 
     def reload(self):
         self.accounts.sync()
@@ -61,9 +77,11 @@ class ImportPage(Page):
         )
         if not filename:
             return
+        uid = self.accounts.currentData()
         self.reload()
+        self.accounts.setCurrentIndex(self.accounts.findData(uid))
         path = Path(filename)
-        env, account = self.host.env, self.host.account
+        env, account = self.host.env, self.target
 
         def inspect(report):
             preview = transfer.inspect_package(env, path)
@@ -74,6 +92,11 @@ class ImportPage(Page):
 
     def loaded(self, data):
         self.preview, name, refs = data
+        self.mappings = {}
+        self.show_refs(refs)
+        self.show_name(name)
+
+    def show_name(self, name):
         manifest = self.preview.manifest
         src = manifest.source
         self.name.setEnabled(True)
@@ -83,10 +106,10 @@ class ImportPage(Page):
         subtitle = f"来自 user_{src.user_id}    ·    {src.thumbnail_count} 张    ·    {mode}包    ·    版本 {src.app_version or '未知'}    ·    {manifest.total_size() / 1048576:.1f} MB"
         if name != src.project_name:
             subtitle += "\n同名项目已存在，已建议新名称。"
-        if src.user_id != self.host.uid:
-            self.preview.warnings.append("跨用户导入可能影响部分编辑记录和缩略图关联，请核对导入结果。")
-        self.summary.setText(subtitle + "\n" + "\n".join(self.preview.warnings))
-        self.show_refs(refs)
+        self.warnings = self.preview.warnings.copy()
+        if src.user_id != self.target.user_id:
+            self.warnings.append("跨用户导入可能影响部分编辑记录和缩略图关联，请核对导入结果。")
+        self.summary.setText(subtitle + "\n" + "\n".join(self.warnings))
         self.start.setEnabled(True)
 
     def show_refs(self, data):
@@ -135,7 +158,7 @@ class ImportPage(Page):
         self.update_maps({**self.mappings, old: new})
 
     def prepare(self):
-        env, account = self.host.env, self.host.account
+        env, account = self.host.env, self.target
         name = self.name.text().strip()
         preview, mappings = self.preview, self.mappings.copy()
         self.host.submit(
@@ -145,7 +168,7 @@ class ImportPage(Page):
         )
 
     def confirm(self, plan):
-        env, account, preview = self.host.env, self.host.account, self.preview
+        env, account, preview = self.host.env, self.target, self.preview
         lines = [
             f"将「{preview.manifest.source.project_name}」导入 {account.name}",
             f"新项目   {plan.project_name}",
@@ -153,7 +176,7 @@ class ImportPage(Page):
             f"工作区   {env.workspace_root}",
             f"目录映射   {len(plan.root_mappings)} 项",
         ]
-        warnings = preview.warnings + plan.path_warnings
+        warnings = self.warnings + plan.path_warnings
         for warning in warnings:
             log.warning(warning)
         if not message(self, "确认导入", "\n".join(lines + warnings), True):

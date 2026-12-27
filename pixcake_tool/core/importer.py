@@ -19,7 +19,13 @@ from datetime import datetime
 from pathlib import Path
 
 from pixcake_tool.core import package as pkg
-from pixcake_tool.core.db import backup_database, collect_table_stats, integrity_check, readonly, table_columns
+from pixcake_tool.core.db import (
+    backup_database,
+    collect_table_stats,
+    integrity_check,
+    readonly,
+    table_columns,
+)
 from pixcake_tool.core.models import ImportPlan, Manifest
 from pixcake_tool.core.paths import AccountInfo, PixCakeEnv
 from pixcake_tool.core.remap import PathMapper, common_ancestors, ref_exists
@@ -156,8 +162,8 @@ def plan_external_refs(
     # 外部目录只在完全没有命中时作为提示，不参与「外部原图缺失」计数
     for path in manifest.external_refs.original_dirs:
         mapped, _ = mapper.map_external(path)
-        if not ref_exists(mapped, "external_dir") and mapped not in still_missing:
-            still_missing.append(mapped)
+        if not ref_exists(mapped, "external_dir") and path not in still_missing:
+            still_missing.append(path)
     return still_missing, common_ancestors(still_missing)
 
 
@@ -190,7 +196,7 @@ def build_plan(
         missing_external=len(missing),
         missing_files=missing_files,
         root_mappings=root_mappings or {},
-        path_warnings=[f"仍有 {len(missing)} 个外部原图缺失（可继续导入，参数不丢，但运行时需重新指向原图）"]
+        path_warnings=[f"仍有 {len(missing)} 个外部原图或目录缺失（可继续导入，参数不丢，但运行时需重新指向原图）"]
         if missing
         else [],
     )

@@ -105,16 +105,13 @@ def write_package(
 ) -> Path:
     """写出完整的项目包（manifest 最后写入，保证读包时能先校验）。"""
     target = Path(target)
-    writer = PackageWriter(target, manifest)
-    try:
+    with PackageWriter(target, manifest) as writer:
         writer.add_file(PROJECT_DB_NAME, project_db)
         if craft_db is not None:
             writer.add_file(CRAFT_DB_NAME, craft_db)
         for relative, source in files:
             writer.add_file(workspace_member_path(relative), source)
         writer.add_manifest()
-    finally:
-        writer.close(discard=False)
     return target
 
 

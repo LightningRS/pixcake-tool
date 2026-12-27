@@ -349,15 +349,16 @@ class PathMapper:
         """把 ``value`` 中匹配 ``old_root`` 的前缀替换为 ``new_root``（保留 ``/`` 风格）。"""
         if not old_root:
             return value
-        old_forms = {old_root, old_root.replace("\\", "/"), old_root.replace("/", "\\")}
-        for form in old_forms:
-            if value.lower().startswith(form.lower()):
-                tail = value[len(form) :]
-                root_style = new_root.replace("\\", "/")
-                if "\\" in form and old_root == form:
-                    root_style = new_root.replace("/", "\\")
-                return root_style.rstrip("/\\") + tail
-        return value
+        source = value.replace("\\", "/")
+        prefix = old_root.replace("\\", "/").rstrip("/")
+        if not source.lower().startswith(prefix.lower()):
+            return value
+        tail = source[len(prefix):]
+        if tail and not tail.startswith("/"):
+            return value
+        dest = new_root.replace("\\", "/")
+        mapped = dest.rstrip("/") + tail if tail else dest
+        return mapped.replace("/", "\\") if "\\" in value and "/" not in value else mapped
 
     def map_external(self, value: str) -> tuple[str, bool]:
         """按根目录映射外部路径，返回 ``(新路径, 是否已映射)``。"""
