@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
 from pixcake_tool.core.paths import load_env
 from pixcake_tool.util.log import configure, log
 
+from .about import versions
 from .widgets import label, message, row
 
 
@@ -58,7 +59,7 @@ class Shell(QMainWindow):
         layout.setSpacing(0)
         sidebar = QWidget()
         sidebar.setObjectName("sidebar")
-        sidebar.setFixedWidth(182)
+        sidebar.setFixedWidth(198)
         rail = QVBoxLayout(sidebar)
         rail.setContentsMargins(14, 26, 14, 18)
         rail.setSpacing(14)
@@ -119,11 +120,11 @@ class Shell(QMainWindow):
                 self.uid = next(
                     (a.user_id for a in accounts if str(a.user_id) == s.value("uid", "")), accounts[0].user_id
                 )
-            self.version.setText("  本机版本   " + (self.env.app_version or "未知"))
+            self.version.setText(versions(self.env))
             self.status.setText("就绪" if accounts else "没有找到本地用户，请检查设置中的数据目录")
         except Exception as exc:
             log.exception("初始化失败")
-            self.version.setText("  未连接")
+            self.version.setText(versions(None))
             self.status.setText(str(exc))
             self.status.setToolTip(str(exc))
         for i in range(self.pages.count()):

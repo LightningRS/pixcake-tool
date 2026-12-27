@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """包级常量。"""
 
-__version__ = "0.1.0"
+__version__ = "0.1.1"
 
 #: 项目包标识（写入 manifest.format）
 PACKAGE_FORMAT = "pixcake-project-package"

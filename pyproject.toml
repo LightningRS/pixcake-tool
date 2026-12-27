@@ -1,6 +1,7 @@
 [project]
 name = "pixcake-tool-gui"
-version = "0.1.0"
+version = "0.1.1"
+license = "MIT"
 requires-python = ">=3.12"
 dependencies = ["PySide6-Essentials>=6.8,<7", "pydantic>=2.12,<3", "loguru>=0.7,<1"]
 
