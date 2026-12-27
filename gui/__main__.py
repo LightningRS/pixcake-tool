@@ -5,11 +5,12 @@ from PySide6.QtCore import QStandardPaths
 from PySide6.QtWidgets import QApplication
 
 from .export import Export
+from .import_page import ImportPage
 from .settings import Settings
 from .shell import Shell
 from .theme import STYLE
 
-TOOLS = [("导出项目", Export)]
+TOOLS = [("导出项目", Export), ("导入项目", ImportPage)]
 
 
 def build_window(home):

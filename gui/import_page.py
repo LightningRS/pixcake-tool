@@ -1,0 +1,181 @@
+from pathlib import Path
+
+from PySide6.QtCore import QLockFile
+from PySide6.QtWidgets import QFileDialog, QInputDialog, QLineEdit, QListWidget
+
+from pixcake_tool.core import importer
+from pixcake_tool.core.remap import PathMapper
+from pixcake_tool.util.log import log
+
+from . import transfer
+from .widgets import Accounts, Page, button, label, message, row
+
+
+class ImportPage(Page):
+    def __init__(self, host):
+        super().__init__(
+            host,
+            "导入项目",
+            "仅导入可信来源的 .pxproj 文件。写入前请完全退出像素蛋糕，工具会自动备份用户数据库。",
+        )
+        self.path = QLineEdit()
+        self.path.setReadOnly(True)
+        self.path.setPlaceholderText("尚未选择项目包")
+        self.choose = button("选择项目包…", self.pick)
+        self.body.addLayout(row(self.path, self.choose))
+        self.summary = label()
+        self.body.addWidget(self.summary)
+        self.accounts = Accounts(host)
+        self.name = QLineEdit()
+        self.name.setPlaceholderText("校验后可编辑项目名")
+        self.body.addLayout(
+            row(label("目标用户", "section"), self.accounts, label("项目名称", "section"), self.name)
+        )
+        self.refs = label("外部原图", "section")
+        self.add = button("重新定位…", self.remap)
+        self.reset = button("重置映射", self.clear_maps)
+        self.body.addLayout(row(self.refs, None, self.add, self.reset))
+        self.paths = QListWidget()
+        self.body.addWidget(self.paths, 1)
+        self.start = button("检查并导入", self.prepare, True)
+        self.body.addLayout(row(label("确认导入前不会写入目标项目。"), None, self.start))
+        host.account_changed.connect(self.reload)
+
+    def reload(self):
+        self.accounts.sync()
+        self.choose.setEnabled(bool(self.host.account))
+        self.preview = None
+        self.mappings = {}
+        self.path.clear()
+        self.name.clear()
+        self.name.setEnabled(False)
+        self.summary.setText("选择项目包后将检查版本、数据库和工作区文件清单。")
+        self.refs.setText("外部原图")
+        self.paths.clear()
+        for widget in (self.start, self.add, self.reset):
+            widget.setEnabled(False)
+
+    def pick(self):
+        filename, _ = QFileDialog.getOpenFileName(
+            self, "选择项目包", self.host.settings.value("output", ""), "像素蛋糕项目包 (*.pxproj)"
+        )
+        if not filename:
+            return
+        self.reload()
+        path = Path(filename)
+        env, account = self.host.env, self.host.account
+
+        def inspect(report):
+            preview = transfer.inspect_package(env, path)
+            name = importer.suggest_import_name(account, preview.manifest.source.project_name)
+            return preview, name, importer.plan_external_refs(preview.manifest)
+
+        self.host.submit("正在校验项目包…", inspect, self.loaded)
+
+    def loaded(self, data):
+        self.preview, name, refs = data
+        manifest = self.preview.manifest
+        src = manifest.source
+        self.name.setEnabled(True)
+        self.name.setText(name)
+        self.path.setText(str(self.preview.path))
+        mode = "精简" if manifest.slim else "完整"
+        subtitle = f"来自 user_{src.user_id}    ·    {src.thumbnail_count} 张    ·    {mode}包    ·    版本 {src.app_version or '未知'}    ·    {manifest.total_size() / 1048576:.1f} MB"
+        if name != src.project_name:
+            subtitle += "\n同名项目已存在，已建议新名称。"
+        if src.user_id != self.host.uid:
+            self.preview.warnings.append("跨用户导入可能影响部分编辑记录和缩略图关联，请核对导入结果。")
+        self.summary.setText(subtitle + "\n" + "\n".join(self.preview.warnings))
+        self.show_refs(refs)
+        self.start.setEnabled(True)
+
+    def show_refs(self, data):
+        self.missing, self.ancestors = data
+        self.paths.clear()
+        self.refs.setText(f"外部原图及目录    ·    缺失 {len(self.missing)} 项")
+        for source, target in self.mappings.items():
+            self.paths.addItem(f"已映射    {source}   →   {target}")
+        self.paths.addItems(self.missing[:100])
+        if len(self.missing) > 100:
+            self.paths.addItem("仅显示前 100 项")
+        if not self.missing:
+            self.paths.addItem("未发现缺失的外部引用")
+        self.add.setEnabled(bool(self.missing))
+        self.reset.setEnabled(bool(self.mappings))
+
+    def update_maps(self, mappings):
+        manifest = self.preview.manifest
+
+        def apply(data):
+            self.mappings = mappings
+            self.show_refs(data)
+
+        self.host.submit(
+            "正在检查原图路径…", lambda report: importer.plan_external_refs(manifest, mappings), apply
+        )
+
+    def clear_maps(self):
+        self.update_maps({})
+
+    def remap(self):
+        roots = [directory for directory, _ in self.ancestors]
+        roots.extend(str(Path(p).parent) for p in self.missing[:100])
+        old, ok = QInputDialog.getItem(
+            self, "重新定位原图", "选择或输入原文件夹路径", list(dict.fromkeys(roots)), 0, True
+        )
+        old = old.strip()
+        if not ok or not old:
+            return
+        new = QFileDialog.getExistingDirectory(self, "选择本机对应文件夹")
+        if not new:
+            return
+        if not any(PathMapper.map_root(p, old, new) != p for p in self.missing):
+            message(self, "映射无效", "原文件夹与缺失路径不匹配，或新旧文件夹相同。")
+            return
+        self.update_maps({**self.mappings, old: new})
+
+    def prepare(self):
+        env, account = self.host.env, self.host.account
+        name = self.name.text().strip()
+        preview, mappings = self.preview, self.mappings.copy()
+        self.host.submit(
+            "正在检查目标用户及项目冲突…",
+            lambda report: transfer.prepare(env, account, preview, name, mappings),
+            self.confirm,
+        )
+
+    def confirm(self, plan):
+        env, account, preview = self.host.env, self.host.account, self.preview
+        lines = [
+            f"将「{preview.manifest.source.project_name}」导入 {account.name}",
+            f"新项目   {plan.project_name}",
+            f"项目 ID   {plan.old_project_id} → {plan.new_project_id}",
+            f"工作区   {env.workspace_root}",
+            f"目录映射   {len(plan.root_mappings)} 项",
+        ]
+        warnings = preview.warnings + plan.path_warnings
+        for warning in warnings:
+            log.warning(warning)
+        if not message(self, "确认导入", "\n".join(lines + warnings), True):
+            return
+        home = self.host.home
+
+        def run(report):
+            lock = QLockFile(str(home / "import.lock"))
+            lock.setStaleLockTime(0)
+            if not lock.tryLock(0):
+                raise RuntimeError("无法取得导入锁，请检查其他窗口或目录权限。")
+            try:
+                return transfer.execute(env, account, preview, plan, home / "backups", report)
+            finally:
+                lock.unlock()
+
+        self.host.submit("正在导入项目…", run, self.complete)
+
+    def complete(self, result):
+        message(
+            self,
+            "导入完成",
+            f"已导入「{result.new_project_name}」，复制 {result.files_copied} 个文件。\n数据库备份目录\n{result.backup_dir}\n请启动像素蛋糕核对项目。",
+        )
+        self.host.reload()

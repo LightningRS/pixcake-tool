@@ -270,10 +270,9 @@ def is_app_running(process_name: str = APP_PROCESS_NAME) -> bool:
             encoding="gbk",
             errors="replace",
             timeout=15,
-            check=False,
+            check=True,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
     except (OSError, subprocess.SubprocessError) as exc:
-        log.debug(f"进程检测失败: {exc}")
-        return False
+        raise RuntimeError(f"无法检查像素蛋糕运行状态: {exc}") from exc
     return process_name.lower() in (completed.stdout or "").lower()
