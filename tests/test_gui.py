@@ -1,6 +1,7 @@
 """Exercise the real Qt widgets without opening a desktop window or touching live data."""
 
 import time
+from pathlib import Path
 
 import pytest
 
@@ -10,6 +11,7 @@ def test_window_round_trip(tmp_path, fixture_env, monkeypatch):
     pytest.importorskip("PySide6")
     from PySide6.QtCore import QSettings, Qt
     from PySide6.QtGui import QImage
+    from PySide6.QtTest import QTest
     from PySide6.QtWidgets import QApplication, QFileDialog
 
     from gui import export, import_page, shell
@@ -30,6 +32,10 @@ def test_window_round_trip(tmp_path, fixture_env, monkeypatch):
     image = QImage(48, 30, QImage.Format.Format_RGB32)
     image.fill(Qt.GlobalColor.blue)
     assert image.save(str(fixture_env["workspace_project"] / "albumnThumbnail/a.jpg"))
+    for n in range(6):
+        image = QImage(36 if n % 2 else 80, 54, QImage.Format.Format_RGB32)
+        image.fill(Qt.GlobalColor.red)
+        assert image.save(str(fixture_env["workspace_project"] / f"albumnThumbnail/{n}.jpg"))
     errors = []
     monkeypatch.setattr(shell, "message", lambda parent, title, text: errors.append(text))
     monkeypatch.setattr(export, "message", lambda *args: None)
@@ -49,16 +55,36 @@ def test_window_round_trip(tmp_path, fixture_env, monkeypatch):
         wait()
         page = window.pages.widget(0)
         assert page.gallery.count() == 1
-        assert page.gallery.item(0).data(Qt.ItemDataRole.UserRole)[1] is not None
+        assert Path(page.folder.value()) == tmp_path / "exports"
+        gallery = page.gallery
+        item = gallery.item(0)
+        images = item.data(Qt.ItemDataRole.UserRole)[1]
+        assert len(images) == 5
+        QTest.mouseMove(gallery.viewport(), gallery.visualItemRect(item).center())
+        QTest.qWait(350)
+        assert gallery.strip.isVisible()
+        for tile, original in zip(gallery.strip.tiles, images, strict=True):
+            assert tile.isVisible()
+            assert abs(tile.width() - tile.height() * original.width() / original.height()) < 1.1
+        assert not gallery.selectedItems()
+        QTest.mouseMove(gallery.viewport(), gallery.viewport().rect().bottomRight())
+        QTest.qWait(50)
+        assert not gallery.strip.isVisible()
         page.search.setText("no-match")
         assert page.visible_count == 0
         page.search.clear()
         page.filter(True)
         assert len(page.gallery.projects()) == 1
+        dirs = []
+        monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *args: (dirs.append(args[2]) or "", ""))
+        window.pages.widget(1).pick()
+        assert Path(dirs[0]) == tmp_path
         page.mode.setCurrentIndex(1)
         page.start.click()
         wait()
         archive = next((tmp_path / "exports").glob("*.pxproj"))
+        window.pages.widget(1).pick()
+        assert Path(dirs[-1]) == tmp_path / "exports"
         monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *args: (str(archive), ""))
         window.nav.setCurrentRow(1)
         target = window.pages.widget(1)
